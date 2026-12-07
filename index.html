@@ -1,0 +1,83 @@
+<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Auto Video</title>
+<style>
+:root{--bg:#0f1115;--card:#1a1d24;--tx:#eef0f4;--mu:#9aa3b2;--ac:#6c8cff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px system-ui,sans-serif;padding:max(12px,env(safe-area-inset-top)) 12px 40px}
+h1{font-size:20px;margin:8px 0 12px}.c{background:var(--card);border-radius:14px;padding:14px;margin-bottom:12px}
+h2{font-size:15px;margin:0 0 8px}.m{color:var(--mu);font-size:13px;margin:6px 0 0;white-space:pre-line}
+input[type=file]{width:100%;color:var(--mu)}select,button{width:100%;padding:12px;border-radius:10px;border:0;font-size:15px;margin-top:8px}
+select{background:#262a33;color:var(--tx)}button{background:var(--ac);color:#fff;font-weight:600}button:disabled{opacity:.5}
+label{display:flex;gap:8px;align-items:center;margin-top:8px}video{width:100%;border-radius:10px;margin-top:8px}
+.bar{height:6px;background:#262a33;border-radius:3px;margin-top:8px}.bar i{display:block;height:100%;width:0;background:var(--ac);border-radius:3px}
+</style></head><body>
+<h1>🎬 Auto Video</h1>
+<div class="c"><h2>1. Video mẫu (app tự phân tích)</h2><input type="file" id="f1" accept="video/*"><button id="an" disabled>Phân tích video mẫu</button><p class="m" id="info">Chưa có mẫu.</p></div>
+<div class="c"><h2>2. Hình ảnh (chọn nhiều)</h2><input type="file" id="f2" accept="image/*" multiple><p class="m" id="n2"></p></div>
+<div class="c"><h2>3. Âm thanh hoặc video</h2><input type="file" id="f3" accept="audio/*,video/*" multiple>
+<label><input type="checkbox" id="mute"> Tắt tiếng video đã tải</label><p class="m" id="n3"></p></div>
+<div class="c"><h2>Tạo video</h2>
+<label><input type="checkbox" id="sty" checked> Làm y chang phong cách video mẫu (nhịp cắt, màu, tỉ lệ, chuyển cảnh)</label>
+<select id="ar"><option value="0.5625">Dọc 9:16</option><option value="1.7778">Ngang 16:9</option><option value="1">Vuông 1:1</option></select>
+<p class="m">Tỉ lệ này dùng khi không bật "y chang mẫu".</p>
+<button id="go" disabled>Tạo video</button><div class="bar"><i id="pb"></i></div><p class="m" id="st"></p>
+<video id="out" controls playsinline hidden></video><button id="sv" hidden>Lưu / Chia sẻ video</button></div>
+<script>
+const $=i=>document.getElementById(i),clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+let sample=null,A=null,imgs=[],vids=[],auds=[],blob=null;
+const upd=()=>{$('go').disabled=!(imgs.length||vids.length)};
+$('f1').onchange=()=>{$('an').disabled=!$('f1').files[0]};
+$('f2').onchange=async e=>{imgs=[];for(const f of e.target.files){const im=new Image();im.src=URL.createObjectURL(f);await im.decode().catch(()=>{});imgs.push({type:'img',el:im})}$('n2').textContent=imgs.length+' hình';upd()};
+$('f3').onchange=e=>{vids=[];auds=[];for(const f of e.target.files)(f.type.startsWith('video')?vids:auds).push(f);$('n3').textContent=auds.length+' âm thanh, '+vids.length+' video';upd()};
+const seek=(v,t)=>new Promise(r=>{v.onseeked=r;v.currentTime=t});
+$('an').onclick=async()=>{
+ $('an').disabled=true;const v=document.createElement('video');v.muted=true;v.playsInline=true;v.src=URL.createObjectURL($('f1').files[0]);
+ await new Promise(r=>v.onloadedmetadata=r);const D=v.duration,N=clamp(Math.floor(D/0.2),10,150),c=document.createElement('canvas');c.width=32;c.height=18;
+ const x=c.getContext('2d',{willReadFrequently:true});let prev=null,diffs=[],L=0,S=0,R=0,G=0,B=0,L2=0,k=0;
+ for(let i=0;i<N;i++){$('info').textContent='Đang phân tích '+Math.round(i/N*100)+'%';await seek(v,Math.min(D-.05,i*D/N));x.drawImage(v,0,0,32,18);
+  const d=x.getImageData(0,0,32,18).data,lu=[];let df=0;
+  for(let p=0;p<d.length;p+=4){const r=d[p],g=d[p+1],b=d[p+2],y=.299*r+.587*g+.114*b;lu.push(y);L+=y;L2+=y*y;R+=r;G+=g;B+=b;const mx=Math.max(r,g,b);S+=mx?(mx-Math.min(r,g,b))/mx:0;k++;if(prev)df+=Math.abs(y-prev[lu.length-1])}
+  diffs.push(prev?df/lu.length:0);prev=lu}
+ const mean=diffs.reduce((a,b)=>a+b,0)/N,sd=Math.sqrt(diffs.reduce((a,b)=>a+(b-mean)**2,0)/N),th=Math.max(20,mean+2.5*sd);
+ let b=[0],last=0;diffs.forEach((d,i)=>{const t=i*D/N;if(d>th&&t-last>.3){b.push(t);last=t}});b.push(D);
+ const shots=[];for(let i=1;i<b.length;i++)shots.push(b[i]-b[i-1]);
+ const lm=L/k,ls=Math.sqrt(L2/k-lm*lm),sat=S/k;
+ sample={D,aspect:v.videoWidth/v.videoHeight,shots,avg:D/shots.length,motion:mean,
+  filter:`brightness(${clamp(lm/115,.85,1.2).toFixed(2)}) contrast(${clamp(ls/60,.85,1.35).toFixed(2)}) saturate(${clamp(sat/.35,.7,1.6).toFixed(2)})`,
+  tint:`rgba(${Math.round(R/k)},${Math.round(G/k)},${Math.round(B/k)},0.08)`,fade:D/shots.length>1.5};
+ $('info').textContent=`Dài ${D.toFixed(1)}s · ${shots.length} cảnh · TB ${sample.avg.toFixed(1)}s/cảnh\nTỉ lệ ${sample.aspect.toFixed(2)} · chuyển cảnh: ${sample.fade?'mờ dần':'cắt nhanh'} · chuyển động ${mean.toFixed(0)}`;
+ $('an').disabled=false};
+function timeline(total){const sh=($('sty').checked&&sample)?sample.shots:[3];const items=[...imgs,...vids.map(f=>({type:'vid',file:f}))],tl=[];let t=0,i=0;
+ while(total?t<total-.05:i<items.length){let d=sh[i%sh.length];if(total)d=Math.min(d,total-t);tl.push({it:items[i%items.length],s:t,e:t+d});t+=d;i++}return{tl,total:t}}
+$('go').onclick=async()=>{
+ blob=null;$('out').hidden=$('sv').hidden=true;$('go').disabled=true;$('st').textContent='Đang chuẩn bị...';
+ const st=$('sty').checked&&sample,ar=st?sample.aspect:+$('ar').value,H0=720;
+ let W=ar<1?H0:Math.round(H0*ar/2)*2,H=ar<1?Math.round(H0/ar/2)*2:H0;
+ const cv=document.createElement('canvas');cv.width=W;cv.height=H;const cx=cv.getContext('2d');
+ const ac=new AudioContext(),dest=ac.createMediaStreamDestination();let ael=null,total=0;
+ if(auds[0]){ael=new Audio(URL.createObjectURL(auds[0]));await new Promise(r=>ael.onloadedmetadata=r);total=ael.duration;ac.createMediaElementSource(ael).connect(dest)}
+ const{tl,total:T}=timeline(total);
+ for(const s of tl){const it=s.it;if(it.type==='vid'&&!it.el){const v=document.createElement('video');v.playsInline=true;v.src=URL.createObjectURL(it.file);v.loop=true;v.muted=$('mute').checked;await new Promise(r=>v.onloadedmetadata=r);
+   if(!v.muted){try{ac.createMediaElementSource(v).connect(dest)}catch(e){}}it.el=v}}
+ const mimes=['video/mp4;codecs=avc1,mp4a.40.2','video/webm;codecs=vp9,opus','video/webm'],mt=mimes.find(m=>MediaRecorder.isTypeSupported(m));
+ const ms=cv.captureStream(30);dest.stream.getAudioTracks().forEach(t=>ms.addTrack(t));
+ const rec=new MediaRecorder(ms,{mimeType:mt,videoBitsPerSecond:4e6}),ch=[];rec.ondataavailable=e=>e.data.size&&ch.push(e.data);
+ rec.onstop=()=>{blob=new Blob(ch,{type:mt.split(';')[0]});$('out').src=URL.createObjectURL(blob);$('out').hidden=$('sv').hidden=false;$('st').textContent='Xong!';$('go').disabled=false;ac.close();ael&&ael.pause()};
+ const draw=(it,loc,dur,a)=>{const el=it.el,w=el.videoWidth||el.naturalWidth,h=el.videoHeight||el.naturalHeight;if(!w)return;
+  const z=it.type==='img'&&st?1+Math.min(.15,sample.motion/100)*loc/dur:1,sc=Math.max(W/w,H/h)*z;
+  cx.globalAlpha=a;cx.filter=st?sample.filter:'none';cx.drawImage(el,(W-w*sc)/2,(H-h*sc)/2,w*sc,h*sc);cx.filter='none';
+  if(st){cx.fillStyle=sample.tint;cx.fillRect(0,0,W,H)}cx.globalAlpha=1};
+ let idx=-1;const t0=performance.now();rec.start(500);ael&&ael.play();
+ const tick=()=>{const t=(performance.now()-t0)/1000;if(t>=T){rec.stop();tl.forEach(s=>s.it.el&&s.it.el.pause&&s.it.el.pause());return}
+  let i=tl.findIndex(s=>t>=s.s&&t<s.e);if(i<0)i=tl.length-1;const s=tl[i];
+  if(i!==idx){if(idx>=0&&tl[idx].it.type==='vid')tl[idx].it.el.pause();if(s.it.type==='vid'){s.it.el.currentTime=0;s.it.el.play()}idx=i}
+  cx.fillStyle='#000';cx.fillRect(0,0,W,H);const loc=t-s.s,fd=st&&sample.fade&&i>0&&loc<.3;
+  if(fd)draw(tl[i-1].it,tl[i-1].e-tl[i-1].s,tl[i-1].e-tl[i-1].s,1);
+  draw(s.it,loc,s.e-s.s,fd?loc/.3:1);
+  $('pb').style.width=(t/T*100)+'%';$('st').textContent='Đang dựng '+Math.round(t)+'/'+Math.round(T)+'s (giữ app mở)';requestAnimationFrame(tick)};
+ tick()};
+$('sv').onclick=async()=>{const ext=blob.type.includes('mp4')?'mp4':'webm',P=window.Capacitor&&Capacitor.Plugins;
+ if(P&&P.Filesystem&&P.Share){const b64=await new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result.split(',')[1]);f.readAsDataURL(blob)});
+  const r=await P.Filesystem.writeFile({path:'video_'+Date.now()+'.'+ext,data:b64,directory:'CACHE'});await P.Share.share({title:'Video',url:r.uri})}
+ else{const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='video.'+ext;a.click()}};
+</script></body></html>

@@ -12,20 +12,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract StyleCut source package
+      - name: Extract StyleCut 1.4 source package
         run: |
-          test -f StyleCut-Android-1.2-GitHub-Build.zip
-          unzip -o StyleCut-Android-1.2-GitHub-Build.zip -d .
-          python3 tools/patch_stylecut_audio.py
-          python3 tools/patch_stylecut_download.py
-          python3 tools/patch_stylecut_editor_polish.py
+          test -f StyleCut-Android-1.4-GitHub-Build.zip
+          unzip -o StyleCut-Android-1.4-GitHub-Build.zip -d .
 
       - name: Verify web assets
         run: |
           test -f www/index.html
           test -f package.json
           test -f capacitor.config.json
-          echo "StyleCut source files found."
+          grep -q "StyleCut 1.4" www/index.html
+          echo "StyleCut 1.4 source files found."
 
       - name: Set up Node.js
         uses: actions/setup-node@v4

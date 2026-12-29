@@ -20,36 +20,79 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import java.io.ByteArrayOutputStream;
 import java.io.OutputStream;
 
 @CapacitorPlugin(name = "FileSaver")
 public class FileSaverPlugin extends Plugin {
+    private ByteArrayOutputStream pendingData;
+    private String pendingName;
+    private String pendingMime;
+
     @PluginMethod
-    public void saveToDownloads(PluginCall call) {
+    public synchronized void beginSave(PluginCall call) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             call.reject("Lưu trực tiếp vào Downloads cần Android 10 trở lên.");
             return;
         }
-        String fileName = call.getString("fileName");
-        String mimeType = call.getString("mimeType", "application/octet-stream");
+        String name = call.getString("fileName");
+        if (name == null || name.trim().isEmpty()) {
+            call.reject("Thiếu tên file.");
+            return;
+        }
+        pendingName = name;
+        pendingMime = call.getString("mimeType", "application/octet-stream");
+        pendingData = new ByteArrayOutputStream();
+        JSObject result = new JSObject();
+        result.put("ready", true);
+        call.resolve(result);
+    }
+
+    @PluginMethod
+    public synchronized void appendSaveChunk(PluginCall call) {
+        if (pendingData == null) {
+            call.reject("Phiên lưu video chưa được khởi tạo.");
+            return;
+        }
         String encoded = call.getString("data");
-        if (fileName == null || fileName.trim().isEmpty() || encoded == null || encoded.isEmpty()) {
-            call.reject("Thiếu tên file hoặc dữ liệu video.");
+        if (encoded == null || encoded.isEmpty()) {
+            call.reject("Phần dữ liệu video bị trống.");
+            return;
+        }
+        try {
+            String clean = encoded.trim();
+            int comma = clean.indexOf(',');
+            if (clean.startsWith("data:") && comma >= 0) clean = clean.substring(comma + 1);
+            clean = clean.replaceAll("\\s", "");
+            byte[] bytes = Base64.decode(clean, Base64.DEFAULT);
+            pendingData.write(bytes);
+            JSObject result = new JSObject();
+            result.put("accepted", true);
+            result.put("bytes", pendingData.size());
+            call.resolve(result);
+        } catch (Exception error) {
+            call.reject("Lỗi giải mã một phần video: " + error.getMessage(), error);
+        }
+    }
+
+    @PluginMethod
+    public synchronized void finishSave(PluginCall call) {
+        if (pendingData == null || pendingData.size() == 0) {
+            call.reject("Không có dữ liệu video để lưu.");
             return;
         }
         Uri uri = null;
         try {
-            byte[] bytes = Base64.decode(encoded, Base64.DEFAULT);
             ContentValues values = new ContentValues();
-            values.put(MediaStore.MediaColumns.DISPLAY_NAME, fileName);
-            values.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, pendingName);
+            values.put(MediaStore.MediaColumns.MIME_TYPE, pendingMime);
             values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/StyleCut");
             values.put(MediaStore.MediaColumns.IS_PENDING, 1);
             uri = getContext().getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
             if (uri == null) throw new IllegalStateException("Android không tạo được file trong Downloads.");
             try (OutputStream output = getContext().getContentResolver().openOutputStream(uri)) {
                 if (output == null) throw new IllegalStateException("Không mở được file đích.");
-                output.write(bytes);
+                pendingData.writeTo(output);
                 output.flush();
             }
             ContentValues ready = new ContentValues();
@@ -58,7 +101,11 @@ public class FileSaverPlugin extends Plugin {
             JSObject result = new JSObject();
             result.put("saved", true);
             result.put("uri", uri.toString());
-            result.put("fileName", fileName);
+            result.put("fileName", pendingName);
+            result.put("bytes", pendingData.size());
+            pendingData = null;
+            pendingName = null;
+            pendingMime = null;
             call.resolve(result);
         } catch (Exception error) {
             if (uri != null) {
@@ -66,6 +113,14 @@ public class FileSaverPlugin extends Plugin {
             }
             call.reject("Không lưu được video vào Downloads: " + error.getMessage(), error);
         }
+    }
+
+    @PluginMethod
+    public synchronized void abortSave(PluginCall call) {
+        pendingData = null;
+        pendingName = null;
+        pendingMime = null;
+        call.resolve();
     }
 }
 """
@@ -95,4 +150,4 @@ if "FileSaverPlugin" not in content:
     if count != 1:
         raise SystemExit("Cannot patch Capacitor MainActivity registration.")
     main.write_text(content, encoding="utf-8")
-print("Installed native MediaStore saver into generated Android project.")
+print("Installed chunked Android MediaStore saver.")

@@ -10,6 +10,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Extract StyleCut source package
+        run: |
+          test -f StyleCut-Android-1.2-GitHub-Build.zip
+          unzip -o StyleCut-Android-1.2-GitHub-Build.zip -d .
+
+      - name: Verify web assets
+        run: |
+          test -f www/index.html
+          test -f package.json
+          test -f capacitor.config.json
+          echo "StyleCut source files found."
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:

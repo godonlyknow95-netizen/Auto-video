@@ -1,9 +1,12 @@
 name: Build StyleCut APK
 
 on:
-  workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -12,18 +15,31 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract StyleCut 1.4 source package
+      - name: Extract StyleCut 1.5 source package
         run: |
-          test -f StyleCut-Android-1.4-GitHub-Build.zip
-          unzip -o StyleCut-Android-1.4-GitHub-Build.zip -d .
+          if [ ! -f www/index.html ]; then
+            test -f StyleCut-Android-1.5-GitHub-Build.zip
+            unzip -o StyleCut-Android-1.5-GitHub-Build.zip -d .
+          fi
 
-      - name: Verify web assets
+      - name: Verify source and JavaScript syntax
         run: |
-          test -f www/index.html
-          test -f package.json
-          test -f capacitor.config.json
-          grep -q "StyleCut 1.4" www/index.html
-          echo "StyleCut 1.4 source files found."
+          test -s www/index.html
+          test -s package.json
+          test -s capacitor.config.json
+          test -s native/DownloadsSaverPlugin.java
+          test -s scripts/install-native-plugin.sh
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          html = Path("www/index.html").read_text(encoding="utf-8")
+          scripts = re.findall(r"<script>(.*?)</script>", html, re.S)
+          if not scripts:
+              raise SystemExit("No inline application script found")
+          Path("/tmp/stylecut-inline.js").write_text(scripts[0], encoding="utf-8")
+          PY
+          node --check /tmp/stylecut-inline.js
+          bash -n scripts/install-native-plugin.sh
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -42,8 +58,8 @@ jobs:
       - name: Add Android platform
         run: npx cap add android
 
-      - name: Install native Android Downloads saver
-        run: python3 tools/install_android_saver.py
+      - name: Install native Downloads saver
+        run: bash scripts/install-native-plugin.sh
 
       - name: Sync web app
         run: npx cap sync android
@@ -51,6 +67,9 @@ jobs:
       - name: Build debug APK
         working-directory: android
         run: chmod +x gradlew && ./gradlew assembleDebug
+
+      - name: Verify APK exists
+        run: test -s android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

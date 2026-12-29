@@ -17,6 +17,7 @@ jobs:
           test -f StyleCut-Android-1.2-GitHub-Build.zip
           unzip -o StyleCut-Android-1.2-GitHub-Build.zip -d .
           python3 tools/patch_stylecut_audio.py
+          python3 tools/patch_stylecut_download.py
 
       - name: Verify web assets
         run: |
@@ -41,6 +42,9 @@ jobs:
 
       - name: Add Android platform
         run: npx cap add android
+
+      - name: Install native Android Downloads saver
+        run: python3 tools/install_android_saver.py
 
       - name: Sync web app
         run: npx cap sync android

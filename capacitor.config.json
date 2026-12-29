@@ -1,0 +1,8 @@
+{
+  "appId": "com.stylecut.editor",
+  "appName": "StyleCut",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
